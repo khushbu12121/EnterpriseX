@@ -1,241 +1,849 @@
 # EnterpriseX — Integrated Enterprise Resource Planning System
 
-An assessment-focused ERP MVP that connects **procurement, goods receipt, inventory, sales, invoicing, payments, finance, approvals, reporting and audit** in one consistent ledger.
+![EnterpriseX](https://img.shields.io/badge/EnterpriseX-ERP-blue)
+![Next.js](https://img.shields.io/badge/Frontend-Next.js-black)
+![Node.js](https://img.shields.io/badge/Backend-Node.js-green)
+![FastAPI](https://img.shields.io/badge/Analytics-FastAPI-teal)
+![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL-blue)
+![Docker](https://img.shields.io/badge/DevOps-Docker-2496ED)
+![CI](https://img.shields.io/badge/GitHub%20Actions-CI%20Passing-brightgreen)
 
-The focus is that the modules really work together: a goods receipt updates stock, the stock ledger and the general ledger in one database transaction. A payment can never exceed what is owed. Every journal entry balances, and the database enforces that too.
+**EnterpriseX** is a full-stack Enterprise Resource Planning (ERP) application that integrates procurement, inventory, sales, invoicing, payments, finance, approvals, reporting, and audit management into one centralized platform.
 
-> Educational assessment build. Synthetic data only. This is **not** a legally compliant accounting system. All integrations are sandbox mocks (see [Mock integrations](#mock-integrations)).
+The primary objective is to maintain consistency across business operations. Every important transaction follows defined business rules, database constraints, and transaction boundaries to ensure reliable financial and inventory records.
+
+> **Project type:** Educational technical assessment<br>
+> **Data:** Synthetic demonstration data only<br>
+> **Deployment:** Local Docker-based environment; no public cloud deployment<br>
+> **Repository:** https://github.com/khushbu12121/EnterpriseX
 
 ---
 
-## Contents
-1. [Features](#features) · 2. [Architecture](#architecture) · 3. [Tech stack](#technology-stack) · 4. [Quick start (Docker)](#quick-start-docker) ·
-5. [Local development](#local-development-without-docker) · 6. [Environment variables](#environment-variables) · 7. [Migrations & seed](#database-migrations--seed-data) ·
-8. [Demo accounts](#demo-accounts) · 9. [URLs](#urls) · 10. [Testing](#testing) · 11. [API docs](#api-documentation) · 12. [Workflows](#business-workflows) ·
-13. [Security](#security-notes) · 14. [Mock integrations](#mock-integrations) · 15. [Known limitations](#known-limitations) · 16. [Assessment mapping](#assessment-mapping)
+## Table of Contents
+
+1. [Project Overview](#1-project-overview)
+2. [Key Features](#2-key-features)
+3. [System Architecture](#3-system-architecture)
+4. [Technology Stack](#4-technology-stack)
+5. [Project Structure](#5-project-structure)
+6. [Prerequisites](#6-prerequisites)
+7. [Getting Started](#7-getting-started)
+8. [Environment Configuration](#8-environment-configuration)
+9. [Demo Accounts](#9-demo-accounts)
+10. [Application URLs](#10-application-urls)
+11. [Database Design](#11-database-design)
+12. [Business Workflows](#12-business-workflows)
+13. [API Documentation](#13-api-documentation)
+14. [Testing and Quality Assurance](#14-testing-and-quality-assurance)
+15. [GitHub Actions CI](#15-github-actions-ci)
+16. [Security](#16-security)
+17. [Integrations](#17-integrations)
+18. [Incident Simulation](#18-incident-simulation)
+19. [Documentation and Evidence](#19-documentation-and-evidence)
+20. [Known Limitations](#20-known-limitations)
+21. [Future Improvements](#21-future-improvements)
 
 ---
 
-## Features
+## 1. Project Overview
 
-| Area | What works |
+EnterpriseX provides a centralized ERP platform for organizations that need to manage their daily operational and financial activities.
+
+It supports six user categories:
+
+- ERP Administrator
+- Procurement Officer
+- Department Manager
+- Warehouse Operator
+- Sales User
+- Finance Officer
+
+The system is designed around a modular architecture, where the frontend communicates with a primary Express API and a separate FastAPI analytics service.
+
+PostgreSQL acts as the system of record, while Redis and a background worker support asynchronous notification processing.
+
+### Main Business Modules
+
+| Module | Responsibility |
 |---|---|
-| **Executive dashboard** | Revenue, purchases, inventory value, receivables/payables, outstanding & overdue invoices, pending approvals, low stock, 6-month sales vs procurement trend, inventory by category, PO status, recent transactions, recent audit. All computed from the database. |
-| **Vendors / customers** | CRUD, search, filter, activate/deactivate (inactive vendors are blocked on new POs), purchase history, outstanding balances. |
-| **Products & inventory** | Catalogue, categories, stock per warehouse (on hand / reserved / available), low-stock alerts, **append-only stock ledger**, adjustments with mandatory reason, CSV import. Stock can only change through ledger movements. |
-| **Procurement** | Purchase orders with an explicit state machine (`DRAFT → PENDING_APPROVAL → APPROVED → ORDERED → PARTIALLY_RECEIVED → RECEIVED → CLOSED`, plus `REJECTED`/`CANCELLED`), edit/revise, submit, send to the vendor API mock. |
-| **Approvals** | Pending queue, approve/reject with reason, history (approver, timestamp, comment). Configurable **approval limit** per manager, **department scoping**, **segregation of duties** (no self-approval). |
-| **Goods receipt** | Partial receipts, damaged quantities, over-receipt blocked, **Idempotency-Key** (duplicate submissions replay rather than double-stock). Stock, ledger, GRNI journal and PO status are updated in one transaction. |
-| **Sales** | Stock validation, confirm (reserves stock), process, fulfil (exactly once: deducts stock and posts COGS), cancel (releases reservation). |
-| **Invoices** | Sales invoice from fulfilled order (one per order). Vendor invoice with **three-way match** (PO ↔ receipt ↔ invoice, quantity & price). Duplicate vendor invoice numbers rejected. Overdue status derived. |
-| **Payments** | Partial / full payments, cannot exceed outstanding (row lock + DB CHECK), idempotent, journal posting, auto-closes the SO / PO when settled. |
-| **Finance** | Chart of accounts, financial periods (closed periods reject postings), automatic journals for every business event, manual journals, reversals, trial balance, CSV accounting export. **Σdebit = Σcredit enforced by a deferred constraint trigger.** |
-| **FastAPI service** | Journal validation, configurable GST (CGST/SGST vs IGST, inclusive/exclusive, line/invoice rounding, rate slabs), bank reconciliation, inventory & sub-ledger reconciliation, P&L / balance sheet, sales/purchase/inventory/aging/vendor-performance reports with CSV export and checksums. |
-| **Audit trail** | Logins (incl. failures), every business action with metadata. Append-only by trigger. Secrets are scrubbed. |
-| **Integrations (mock)** | Email outbox, delivered by a BullMQ/Redis worker with retries and a failed-job recovery path. Vendor API with timeout, retries and idempotency. Document storage (local adapter, SHA-256 dedupe). CSV import/export. |
-| **Incident lab** | Inject → diagnose → recover for ledger imbalance, duplicate invoice, stock/valuation mismatch, partially failed workflow, and PO-receipt mismatch, plus a cross-module integrity health check. |
+| Dashboard | Business KPIs and operational summaries |
+| Vendors | Vendor management |
+| Customers | Customer management |
+| Products | Product catalogue and categories |
+| Procurement | Purchase orders and approvals |
+| Inventory | Stock management and stock ledger |
+| Goods Receipts | Receiving and recording goods |
+| Sales | Sales orders and fulfilment |
+| Invoices | Vendor and customer invoices |
+| Payments | Payment recording and settlement |
+| Finance | Chart of accounts and journal entries |
+| Reports | Financial and operational reporting |
+| Audit | Business activity and audit history |
+| Incident Lab | Data-integrity diagnostics and recovery |
 
-## Architecture
+---
+
+## 2. Key Features
+
+### Executive Dashboard
+- Revenue and purchase summaries.
+- Inventory valuation.
+- Accounts receivable and payable.
+- Pending approvals.
+- Outstanding and overdue invoices.
+- Low-stock alerts.
+- Six-month sales and procurement trends.
+- Recent transactions and audit activities.
+
+### Vendor and Customer Management
+- Create, update, search and filter records.
+- Activate or deactivate vendors.
+- View purchase history and outstanding balances.
+
+### Product and Inventory Management
+- Product catalogue and category management.
+- Warehouse-wise inventory.
+- Available, reserved and on-hand stock.
+- Low-stock monitoring.
+- Append-only stock ledger.
+- Stock adjustments with mandatory reasons.
+- CSV product import.
+
+### Procurement and Purchase Orders
+- Purchase order creation and editing.
+- Approval submission.
+- Vendor communication through a simulated API.
+- Purchase order lifecycle management.
+- Approval history and status tracking.
+
+### Approval and Role-Based Access Control
+- Role-based permissions.
+- Department-level approval restrictions.
+- Approval limits for managers.
+- Prevention of self-approval.
+- Auditable approval and rejection history.
+
+### Goods Receipt
+- Partial goods receipts.
+- Damaged quantity recording.
+- Prevention of over-receiving.
+- Idempotent receipt processing.
+- Atomic stock, ledger and accounting updates.
+
+### Sales Management
+- Stock availability validation.
+- Stock reservation during order confirmation.
+- Sales order fulfilment.
+- Inventory deduction and cost-of-goods-sold journal posting.
+- Cancellation and reservation release.
+
+### Invoicing and Payments
+- Sales invoice generation.
+- Vendor invoice matching.
+- Duplicate vendor invoice prevention.
+- Partial and full payments.
+- Outstanding balance validation.
+- Automatic journal posting.
+
+### Financial Management
+- Chart of accounts.
+- Financial periods.
+- Manual and automatic journal entries.
+- Journal reversals.
+- Trial balance.
+- Accounting CSV export.
+- Database-enforced debit-credit balancing.
+
+### Reporting and Analytics
+- Profit and loss reporting.
+- Balance sheet.
+- Tax calculations.
+- Bank reconciliation.
+- Inventory reconciliation.
+- Procurement and sales analytics.
+- Vendor performance reports.
+- CSV exports.
+
+---
+
+## 3. System Architecture
+
+EnterpriseX follows a modular, service-oriented architecture.
+
+### Architecture Diagram
 
 ```mermaid
-flowchart LR
-  subgraph Browser
-    UI[Next.js App Router<br/>React · TS · Tailwind · TanStack Query]
-  end
-  subgraph frontend-net
-    WEB[web :3000]
-  end
-  subgraph backend-net [backend network — not exposed]
-    API[Express API :4000<br/>modular monolith<br/>auth · RBAC · workflows]
-    W[BullMQ worker<br/>email delivery]
-    FA[FastAPI :8000<br/>finance & analytics<br/>READ-ONLY]
-    PG[(PostgreSQL 16<br/>system of record)]
-    R[(Redis<br/>job queue)]
-  end
-  UI -->|REST + JWT| API
-  UI -->|REST + same JWT| FA
-  WEB -. serves .-> UI
-  API -->|transactions| PG
-  API -->|enqueue| R
-  W -->|consume| R
-  W -->|status| PG
-  FA -->|SET TRANSACTION READ ONLY| PG
-  API -->|timeout + retry + idempotency| VM[Vendor API mock]
+flowchart TD
+    USER[ERP Users]
+    WEB[Next.js Frontend]
+    API[Express ERP API]
+    FA[FastAPI Analytics Service]
+    DB[(PostgreSQL)]
+    REDIS[(Redis)]
+    WORKER[Background Worker]
+    VENDOR[Vendor API Mock]
+    EMAIL[Simulated Email Log]
+    DOCS[Document Storage]
+
+    USER --> WEB
+    WEB -->|REST + JWT| API
+    WEB -->|REST + JWT| FA
+
+    API -->|Business Transactions| DB
+    FA -->|Read Only Queries| DB
+
+    API -->|Notifications| REDIS
+    REDIS --> WORKER
+    WORKER --> DB
+    WORKER --> EMAIL
+
+    API --> VENDOR
+    API --> DOCS
 ```
 
-* **Express** is the only writer of business data. Modules live under `apps/api/src/modules/<domain>` (procurement, inventory, sales, invoices, payments, finance, …) and share two posting services. `postStockMovement()` is the *only* code path that changes stock, and `postJournal()` is the only path that creates journals.
-* **FastAPI** owns no business tables. It reads the same database inside read-only transactions with a statement timeout, so authoritative data is never duplicated across services.
-* **Redis** is used for one thing: the email job queue (transactional outbox → BullMQ). If Redis is down, notifications stay `QUEUED` and a sweeper re-enqueues them.
+### Service Responsibilities
 
-More detail, the ER diagram and service/data ownership are in [`docs/architecture.md`](docs/architecture.md).
+**Frontend — Next.js**
 
-## Technology stack
+Provides the user interface, role-aware navigation, dashboards, forms, tables, and business workflows.
 
-| Layer | Choice | Why |
-|---|---|---|
-| Frontend | Next.js 15 App Router, React 19, TypeScript, Tailwind CSS, TanStack Query, React Hook Form + Zod, Recharts, lucide icons | Required stack; client components with a typed API layer |
-| API | Node 22, Express 4, TypeScript, Zod, `pg` (node-postgres), jsonwebtoken, bcryptjs, helmet | **Query layer: plain SQL via `pg`.** It gives explicit control of transactions, `SELECT … FOR UPDATE` locking and constraint errors, which this domain depends on. Migrations are numbered SQL files with checksums. |
-| Python | FastAPI, Pydantic v2, psycopg 3 + pool, PyJWT, pytest, ruff | Bounded finance/analytics service |
-| Data | PostgreSQL 16 (FKs, CHECK, partial UNIQUE, triggers, indexes), Redis 7 + BullMQ | |
-| Testing | Vitest + Supertest (API), Vitest + Testing Library (web), pytest + HTTPX TestClient, Playwright | |
-| DevOps | Docker, Docker Compose, GitHub Actions (CI only, no deploy) | |
+**Backend — Express**
 
-## Quick start (Docker)
+Acts as the primary business API. It handles authentication, authorization, validation, procurement, inventory, sales, invoicing, payments, and accounting operations.
 
-Prerequisites: Docker Desktop (or Docker Engine with Compose v2).
+**Analytics — FastAPI**
 
-```bash
-cp .env.example .env          # then edit POSTGRES_PASSWORD and JWT_SECRET (openssl rand -hex 32)
-docker compose up --build
-```
+Handles financial processing, tax calculations, reconciliation, and operational reporting. It accesses authoritative business data through read-only database transactions.
 
-The first start runs migrations and seeds synthetic data automatically (`api` container: `migrate → seed (only if empty) → server`). It is ready when `docker compose ps` shows `api`, `finance` and `web` as **healthy**. Then open <http://localhost:3000>.
+**Database — PostgreSQL**
 
-Useful commands:
+Stores users, permissions, products, vendors, customers, inventory, business documents, financial entries, payments, and audit records.
 
-```bash
-docker compose logs -f api worker          # structured JSON logs with request IDs
-docker compose exec api node dist/seed.js --reset   # wipe & re-seed demo data
-./scripts/backup.sh                        # pg_dump to ./backups
-./scripts/restore.sh backups/<file>.dump   # restore into a scratch DB and verify ledger balance
-docker compose down        # stop (data kept in the pgdata volume)
-docker compose down -v     # stop and delete all data
-```
+**Redis and Worker**
 
-PostgreSQL and Redis are **not** published to the host. They are only reachable on the internal `backend` network.
+Support background notification jobs and retry handling.
 
-## Local development (without Docker)
+More detailed architecture and entity relationships are documented in:
 
-Requires Node 22+, Python 3.11+, PostgreSQL 16 and Redis (Redis is optional; without it emails are delivered inline).
+- `docs/architecture.md`
+- `docs/workflows.md`
 
-```bash
-# 1. Databases
-createdb enterprisex && createdb enterprisex_test
+---
 
-# 2. API
-cd apps/api && npm install
-export DATABASE_URL=postgres://postgres@localhost:5432/enterprisex
-npm run db:seed          # runs migrations, then seeds through the real API
-npm run dev              # http://localhost:4000  (REDIS_URL=redis://localhost:6379 to use the queue)
-npm run build && REDIS_URL=redis://localhost:6379 npm run worker   # optional email worker
+## 4. Technology Stack
 
-# 3. FastAPI
-cd services/finance && pip install -r requirements-dev.txt
-DATABASE_URL=postgresql://postgres@localhost:5432/enterprisex uvicorn app.main:app --reload --port 8000
-
-# 4. Web
-cd apps/web && npm install && npm run dev   # http://localhost:3000
-```
-
-## Environment variables
-
-| Variable | Used by | Default (dev) | Notes |
-|---|---|---|---|
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | compose | — | **Required** in `.env` |
-| `DATABASE_URL` | api, worker, finance | `postgres://postgres@localhost:5432/enterprisex` | Tests use `enterprisex_test` |
-| `JWT_SECRET` | api, finance | dev-only fallback | **Required when `NODE_ENV=production`.** Shared HS256 secret. |
-| `ACCESS_TOKEN_TTL` | api | `15m` | Refresh tokens: `REFRESH_TOKEN_DAYS` (7) |
-| `REDIS_URL` | api, worker | empty → inline delivery | |
-| `CORS_ORIGINS` | api, finance | `http://localhost:3000` | Comma separated |
-| `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_ANALYTICS_URL` | web (build time) | `http://localhost:4000` / `:8000` | Compose: `PUBLIC_API_URL`, `PUBLIC_ANALYTICS_URL` |
-| `VENDOR_API_URL`, `VENDOR_API_TIMEOUT_MS` | api | in-process mock, `2000` | |
-| `INVOICE_PRICE_TOLERANCE_PCT` | api | `0` | 3-way-match price tolerance |
-| `ENABLE_INCIDENT_LAB` | api | `true` | Set `false` outside demos |
-| `STORAGE_DIR`, `EMAIL_LOG_FILE` | api, worker | `./storage` | Documents and simulated emails |
-
-Only `.env.example` (placeholders) is committed. `.env` is git-ignored.
-
-## Database, migrations & seed data
-
-* Migrations: `apps/api/migrations/NNN_name.sql`, applied in order by `src/migrate.ts`. Each file runs inside a transaction, under a Postgres advisory lock, and is recorded in `schema_migrations` with a SHA-256 checksum. Editing an applied migration fails fast, so a new migration must be written instead.
-* `npm run db:migrate` applies migrations. `npm run db:seed` migrates and seeds if empty. `npm run db:reset` truncates and re-seeds.
-* **Seed:** 8 users (one per role, plus a second warehouse and an IT manager), 2 warehouses, 5 departments, 8 vendors (including a "flaky" sandbox vendor and an inactive one), 6 customers (one with a bouncing email), 18 products, opening stock (with opening-balance journals), 19 monthly periods (oldest one closed), then **13 purchase orders and 13 sales orders driven through the real API** in every lifecycle stage, with receipts, damaged goods, vendor invoices, partial and full payments, overdue invoices, a manual journal and an adjustment. Historical dates are back-filled for trend charts.
-
-## Demo accounts
-
-All passwords: **`Password@123`** (synthetic users only).
-
-| Role | Email | Scope |
-|---|---|---|
-| ERP Administrator | `admin@enterprisex.local` | Everything, incl. incident lab and users |
-| Procurement Officer | `procurement@enterprisex.local` | Vendors, products, POs (create/submit/send) |
-| Department Manager (Operations) | `manager@enterprisex.local` | Approves Operations POs up to ₹5,00,000 |
-| Department Manager (IT) | `manager.it@enterprisex.local` | Approves IT POs up to ₹2,00,000 |
-| Warehouse Operator (Mumbai) | `warehouse@enterprisex.local` | Receipts, adjustments, shipments (WH-MUM only) |
-| Warehouse Operator (Delhi) | `warehouse.delhi@enterprisex.local` | Same, WH-DEL only |
-| Sales User | `sales@enterprisex.local` | Customers, sales orders, sales invoices |
-| Finance Officer | `finance@enterprisex.local` | Vendor invoices, payments, journals, periods, reports, audit |
-
-## URLs
-
-| Service | URL |
+| Layer | Technologies |
 |---|---|
-| Web app | <http://localhost:3000> |
-| ERP API | <http://localhost:4000/api/v1> |
-| Swagger UI (Express) | <http://localhost:4000/api/docs> (raw spec: `/api/openapi.json`) |
-| API health / readiness / metrics | `/health`, `/ready`, `/metrics` on :4000 |
-| FastAPI service | <http://localhost:8000> |
-| FastAPI Swagger / ReDoc | <http://localhost:8000/docs> · <http://localhost:8000/redoc> |
+| Frontend | Next.js, React, TypeScript |
+| Styling | Tailwind CSS |
+| Data Fetching | TanStack Query |
+| Forms and Validation | React Hook Form, Zod |
+| Backend | Node.js, Express.js, TypeScript |
+| API Validation | Zod |
+| Python Service | FastAPI, Pydantic |
+| Database | PostgreSQL 16 |
+| Query Layer | PostgreSQL using node-postgres |
+| Authentication | JWT, bcryptjs |
+| Background Jobs | Redis, BullMQ |
+| Testing | Vitest, Supertest, pytest, Playwright |
+| API Documentation | OpenAPI, Swagger, Postman |
+| DevOps | Docker, Docker Compose |
+| CI | GitHub Actions |
 
-## Testing
+---
+
+## 5. Project Structure
+
+```text
+EnterpriseX/
+│
+├── .github/
+│   ├── workflows/
+│   │   └── ci.yml
+│   ├── CODEOWNERS
+│   └── pull_request_template.md
+│
+├── apps/
+│   ├── api/
+│   │   ├── migrations/
+│   │   ├── src/
+│   │   │   ├── modules/
+│   │   │   ├── middleware/
+│   │   │   ├── lib/
+│   │   │   ├── app.ts
+│   │   │   ├── server.ts
+│   │   │   ├── seed.ts
+│   │   │   └── worker.ts
+│   │   ├── tests/
+│   │   ├── Dockerfile
+│   │   └── openapi.yaml
+│   │
+│   └── web/
+│       ├── src/
+│       │   ├── app/
+│       │   ├── components/
+│       │   └── lib/
+│       ├── tests/
+│       └── Dockerfile
+│
+├── services/
+│   └── finance/
+│       ├── app/
+│       ├── tests/
+│       ├── bench.py
+│       ├── requirements.txt
+│       └── Dockerfile
+│
+├── e2e/
+│   ├── tests/
+│   └── playwright.config.ts
+│
+├── docs/
+│   ├── architecture.md
+│   ├── workflows.md
+│   ├── security.md
+│   ├── testing.md
+│   ├── deployment.md
+│   ├── git-governance.md
+│   ├── incident-runbook.md
+│   └── known-limitations.md
+│
+├── evidence/
+│   ├── screenshots/
+│   └── test-results/
+│
+├── postman/
+│   └── EnterpriseX.postman_collection.json
+│
+├── scripts/
+│   ├── backup.sh
+│   └── restore.sh
+│
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+├── assessment-mapping.md
+└── README.md
+```
+
+---
+
+## 6. Prerequisites
+
+Before running the application, install:
+
+- Node.js 22 or later.
+- npm.
+- Python 3.12 or compatible version.
+- Docker Desktop.
+- Docker Compose V2.
+- Git.
+
+Verify installations:
 
 ```bash
-cd apps/api && npm test                 # 77 tests: Vitest + Supertest against a real Postgres (enterprisex_test)
-cd services/finance && pytest            # 34 tests (DB tests auto-skip if Postgres is unreachable)
-cd services/finance && python bench.py --db   # performance + correctness benchmark
-cd apps/web && npm test                  # 6 component/helper tests (Testing Library)
-cd e2e && npm install && npx playwright test  # 6 browser tests (needs the stack running + seeded)
+node --version
+npm --version
+python --version
+docker --version
+docker compose version
+git --version
 ```
 
-Highlights: complete **purchase-to-pay** and **order-to-cash** tests asserting every stock movement, journal line and audit event. Fault-injection tests prove that a failure mid-workflow rolls back stock, ledger, PO and journals, and that the retry with the same key succeeds exactly once. Concurrency tests cover duplicate receipts, payments, approvals and fulfilments. Incident regression tests are included. See [`docs/testing.md`](docs/testing.md) and the captured results in [`evidence/test-results/`](evidence/test-results/).
+---
 
-## API documentation
+## 7. Getting Started
 
-* OpenAPI 3 spec: [`apps/api/openapi.yaml`](apps/api/openapi.yaml), served at `/api/docs`. It includes the PO/SO/invoice **state machines** and the **cross-module posting table**.
-* FastAPI auto-generated OpenAPI at `:8000/docs`.
-* Postman: [`postman/EnterpriseX.postman_collection.json`](postman/EnterpriseX.postman_collection.json). Its folders run auth → P2P → O2C → finance → negative/security cases → analytics, and collection variables chain the IDs.
+The recommended way to run EnterpriseX is through Docker Compose.
 
-## Business workflows
+### Step 1 — Clone the repository
 
-See [`docs/workflows.md`](docs/workflows.md) for sequence diagrams of **purchase-to-pay** and **order-to-cash**, the journal produced at each step, and the failure/compensation behaviour.
+```bash
+git clone https://github.com/khushbu12121/EnterpriseX.git
 
-## Security notes
-
-Server-side RBAC (permissions stored in DB tables) plus resource-level checks (warehouse, department, approval limit, segregation of duties). bcrypt password hashing, 15-minute JWTs with rotating, revocable refresh tokens, login throttling, helmet headers, Zod validation on every input, parameterised SQL only, safe error envelopes (no stack traces or SQL), and secret scrubbing in audit metadata. CSV formula-injection guard on exports and an upload MIME allow-list. Details and trade-offs: [`docs/security.md`](docs/security.md).
-
-## Mock integrations
-
-| Integration | Implementation | Real-world replacement |
-|---|---|---|
-| Email | Transactional outbox → BullMQ worker → **appends to `storage/email-outbox.log`**. `@bounce.example` addresses fail on purpose (3 attempts, then `FAILED`, then retry from the UI). | SMTP / SES provider |
-| Vendor API | In-process Express router at `/mock/vendor-api` (API-key header, payload validation, idempotency store). Vendor codes containing `FLAKY` / `SLOW` / `DOWN` simulate transient errors, timeouts and outages. | Supplier EDI / REST API |
-| Document storage | Local filesystem adapter under `STORAGE_DIR/documents`, metadata in the `documents` table | S3-compatible object storage |
-| Payments | Payment records only. **No gateway.** | Bank / payment gateway with webhook verification |
-| Accounting export | CSV journal export | ERP / accounting package import |
-
-## Known limitations
-
-See [`docs/known-limitations.md`](docs/known-limitations.md). In short:
-* **Not deployed** (Assessment 14 is documented as a local, production-like simulation). No HTTPS, DNS or cloud monitoring.
-* Inventory valuation uses **standard cost** (product purchase price), not FIFO/weighted average. Price variances are prevented by a 0% three-way-match tolerance.
-* Single currency (INR), simplified GST, no multi-company. Sales orders fulfil in full (no partial shipments). Returns are a ledger movement type only.
-* Access tokens are kept in `localStorage` (httpOnly cookies would be safer). Login throttling is per process.
-* Docker images were written and the compose file validated (`docker compose config`), but the images were not built in the authoring environment (it had no Docker daemon). Everything else was run natively: Postgres 16, Redis 7, API, worker, FastAPI, the Next.js production build and Playwright.
-
-## Assessment mapping
-
-[`assessment-mapping.md`](assessment-mapping.md) maps all 15 assessments to their implementation, files, tests, documentation, status and limitations. Screenshot instructions are in [`evidence/README.md`](evidence/README.md).
-
-## Repository layout
-
+cd EnterpriseX
 ```
-apps/api/            Express API (src/modules/<domain>), migrations/, openapi.yaml, tests/
-apps/web/            Next.js frontend (src/app/(app)/… pages, src/components, src/lib)
-services/finance/    FastAPI service (app/finance.py, app/reports.py), tests/, bench.py
-e2e/                 Playwright browser tests
-docs/                Architecture, workflows, security, testing, deployment, incident runbook, governance
-postman/             Postman collection
-evidence/            Screenshots + captured test runs
-scripts/             backup.sh / restore.sh
-.github/             CI workflow (no deploy), CODEOWNERS, PR template
+
+### Step 2 — Configure environment variables
+
+Copy the example environment file:
+
+```powershell
+Copy-Item .env.example .env
 ```
+
+Open `.env` and replace the placeholder database password and JWT secret with secure local values.
+
+Generate a random JWT secret using:
+
+```bash
+openssl rand -hex 32
+```
+
+Never upload the real `.env` file to GitHub.
+
+### Step 3 — Build and start the services
+
+```bash
+docker compose up --build -d
+```
+
+### Step 4 — Verify the containers
+
+```bash
+docker compose ps
+```
+
+Check application logs:
+
+```bash
+docker compose logs -f api
+```
+
+### Step 5 — Open the application
+
+Use the local URLs configured in the Docker Compose and environment files. In the current development setup:
+
+- Web: `http://localhost:3102`
+- Express API: `http://localhost:4102`
+- FastAPI: `http://localhost:8202`
+
+The API runs database migrations and initializes synthetic demo data according to its startup configuration.
+
+---
+
+## 8. Environment Configuration
+
+The project uses environment variables for database credentials, authentication, service URLs and application configuration.
+
+| Variable | Purpose |
+|---|---|
+| `POSTGRES_USER` | PostgreSQL username |
+| `POSTGRES_PASSWORD` | PostgreSQL password |
+| `POSTGRES_DB` | Database name |
+| `JWT_SECRET` | JWT signing secret |
+| `ACCESS_TOKEN_TTL` | Access token validity |
+| `CORS_ORIGINS` | Allowed frontend origins |
+| `PUBLIC_API_URL` | Public-facing Express API URL |
+| `PUBLIC_ANALYTICS_URL` | Public-facing analytics URL |
+| `ENABLE_INCIDENT_LAB` | Enables or disables incident simulation |
+| `STORAGE_DIR` | Document storage location |
+| `REDIS_URL` | Redis connection URL |
+
+Refer to `.env.example` for the complete list and default development configuration.
+
+Only placeholder configuration belongs in version control. Actual passwords, tokens and secrets must remain private.
+
+---
+
+## 9. Demo Accounts
+
+EnterpriseX includes synthetic demonstration users for role-based access testing.
+
+**Demo password:** `Password@123`
+
+| Role | Email |
+|---|---|
+| ERP Administrator | `admin@enterprisex.local` |
+| Procurement Officer | `procurement@enterprisex.local` |
+| Operations Manager | `manager@enterprisex.local` |
+| IT Manager | `manager.it@enterprisex.local` |
+| Warehouse Operator — Mumbai | `warehouse@enterprisex.local` |
+| Warehouse Operator — Delhi | `warehouse.delhi@enterprisex.local` |
+| Sales User | `sales@enterprisex.local` |
+| Finance Officer | `finance@enterprisex.local` |
+
+These credentials are for synthetic demo data only. They must never be reused for real accounts.
+
+---
+
+## 10. Application URLs
+
+| Service | Local URL |
+|---|---|
+| EnterpriseX Web | `http://localhost:3102` |
+| Express API | `http://localhost:4102` |
+| Express API Base | `http://localhost:4102/api/v1` |
+| Express Swagger | `http://localhost:4102/api/docs` |
+| Express Readiness | `http://localhost:4102/ready` |
+| FastAPI | `http://localhost:8202` |
+| FastAPI Swagger | `http://localhost:8202/docs` |
+| FastAPI ReDoc | `http://localhost:8202/redoc` |
+
+The actual ports depend on the local Docker Compose port mappings and environment configuration.
+
+---
+
+## 11. Database Design
+
+PostgreSQL is the primary system of record.
+
+The database contains entities for:
+
+- Users, roles and permissions.
+- Vendors and customers.
+- Products and categories.
+- Warehouses and inventory.
+- Stock movements.
+- Purchase orders and purchase order items.
+- Approvals and goods receipts.
+- Sales orders and sales order items.
+- Invoices and payments.
+- Chart of accounts and journal entries.
+- Audit logs and notifications.
+
+### Data Integrity
+
+The application uses:
+
+- Foreign key constraints.
+- CHECK constraints.
+- Unique and partial unique indexes.
+- Database transactions.
+- PostgreSQL row-level locking through `SELECT FOR UPDATE`.
+- Idempotency keys.
+- Deferred journal-balance validation.
+- Append-only controls for important ledgers.
+
+**Important accounting rule:** Every posted journal entry must satisfy:
+
+`Total Debit = Total Credit`
+
+The database also enforces this rule through a deferred constraint trigger.
+
+Database design and entity relationships are documented in `docs/architecture.md`.
+
+---
+
+## 12. Business Workflows
+
+EnterpriseX implements two major end-to-end business workflows.
+
+### Purchase-to-Pay
+
+```mermaid
+flowchart TD
+    A[Create Purchase Order] --> B[Submit for Approval]
+    B --> C{Manager Decision}
+    C -->|Rejected| D[Rejected]
+    C -->|Approved| E[Send to Vendor]
+    E --> F[Receive Goods]
+    F --> G[Update Inventory and Stock Ledger]
+    G --> H[Post Inventory Journal]
+    H --> I[Record Vendor Invoice]
+    I --> J[Three-Way Matching]
+    J --> K[Record Vendor Payment]
+    K --> L[Update Payable and Journal]
+    L --> M[Close Purchase Order]
+```
+
+### Order-to-Cash
+
+```mermaid
+flowchart TD
+    A[Create Sales Order] --> B[Check Stock Availability]
+    B --> C[Confirm Order and Reserve Stock]
+    C --> D[Fulfil Order]
+    D --> E[Deduct Inventory]
+    E --> F[Post COGS Journal]
+    F --> G[Generate Sales Invoice]
+    G --> H[Record Customer Payment]
+    H --> I[Update Receivables and Journal]
+    I --> J[Close Sales Order]
+```
+
+Both workflows enforce backend validation, transaction boundaries, state transitions and accounting consistency.
+
+Detailed sequence diagrams and failure handling are available in `docs/workflows.md`.
+
+---
+
+## 13. API Documentation
+
+EnterpriseX provides API specifications for its business and analytics services.
+
+### Express API
+
+OpenAPI specification:
+
+`apps/api/openapi.yaml`
+
+Swagger UI:
+
+`http://localhost:4102/api/docs`
+
+### FastAPI
+
+Interactive documentation:
+
+`http://localhost:8202/docs`
+
+ReDoc:
+
+`http://localhost:8202/redoc`
+
+### Postman Collection
+
+The repository includes:
+
+`postman/EnterpriseX.postman_collection.json`
+
+The collection contains authentication, procurement, sales, finance, negative cases and analytics requests.
+
+---
+
+## 14. Testing and Quality Assurance
+
+The project uses multiple testing tools to validate business functionality and technical reliability.
+
+| Area | Testing tools |
+|---|---|
+| Express API | Vitest and Supertest |
+| Frontend | Vitest and React Testing Library |
+| Finance Service | pytest and HTTPX |
+| Browser Testing | Playwright |
+| Python Quality | Ruff |
+| Type Safety | TypeScript |
+| Build Verification | Production builds |
+| Infrastructure | Docker Compose validation |
+
+### Run API Tests
+
+```bash
+cd apps/api
+npm ci
+npm test
+```
+
+API tests require an appropriately configured isolated test database.
+
+### Run Finance Tests
+
+```bash
+cd services/finance
+pip install -r requirements-dev.txt
+ruff check .
+pytest
+```
+
+### Run Finance Benchmark
+
+```bash
+cd services/finance
+python bench.py --db
+```
+
+### Run Frontend Tests
+
+```bash
+cd apps/web
+npm ci
+npm test
+```
+
+### Run Frontend Quality Checks
+
+```bash
+npm run lint
+npm run typecheck
+npm run build
+```
+
+### Run End-to-End Tests
+
+```bash
+cd e2e
+npm ci
+npx playwright test
+```
+
+**Important:** Playwright business workflow tests can modify application data. Run them only against a disposable, seeded test environment—not against a database containing important demo data.
+
+Captured test outputs are available in `evidence/test-results/`.
+
+---
+
+## 15. GitHub Actions CI
+
+EnterpriseX uses GitHub Actions for automated quality checks whenever code is pushed to the `main` branch or a pull request is opened.
+
+Workflow file:
+
+`.github/workflows/ci.yml`
+
+### CI Pipeline
+
+| Job | Checks |
+|---|---|
+| API | Lint, typecheck, migrations, tests and production build |
+| Finance | Ruff, pytest and database benchmark |
+| Web | Lint, typecheck, unit tests and production build |
+| Containers | Docker Compose validation and Docker image builds |
+
+The container build job runs after the API, Finance and Web jobs complete successfully.
+
+<details>
+<summary>CI pipeline overview</summary>
+
+```mermaid
+flowchart TD
+    A[GitHub Push / Pull Request] --> B[API Quality Checks]
+    A --> C[Finance Quality Checks]
+    A --> D[Frontend Quality Checks]
+    B --> E[Docker Validation and Build]
+    C --> E
+    D --> E
+    E --> F[CI Result]
+```
+
+</details>
+
+**CI status:** The GitHub Actions workflow has successfully completed all four jobs in the verified run.
+
+This repository currently implements CI quality gates only. It does not contain an automated deployment job.
+
+---
+
+## 16. Security
+
+Security has been considered throughout the application architecture.
+
+Implemented controls include:
+
+- JWT-based authentication.
+- Password hashing using bcrypt.
+- Refresh token rotation and revocation.
+- Server-side role-based authorization.
+- Department and warehouse resource restrictions.
+- Manager approval limits.
+- Segregation of duties.
+- Zod input validation.
+- Parameterized SQL queries.
+- Helmet security headers.
+- Login failure throttling.
+- Consistent and safe API error responses.
+- Audit logging with sensitive-value scrubbing.
+- Upload type validation.
+- CSV formula-injection safeguards.
+- Database constraints for financial and inventory integrity.
+
+Real credentials and sensitive records must never be committed to the repository.
+
+---
+
+## 17. Integrations
+
+The application demonstrates integration patterns through simulated and local adapters.
+
+| Integration | Implementation |
+|---|---|
+| Email | Transactional outbox and background worker |
+| Vendor API | Simulated vendor API with timeout, retries and idempotency |
+| Document Storage | Local file storage adapter with SHA-256 deduplication |
+| Payments | Internal payment recording; no live payment gateway |
+| Accounting Export | CSV-based accounting export |
+| Background Jobs | Redis and BullMQ |
+
+These components demonstrate integration architecture, but they should not be represented as live third-party production integrations.
+
+---
+
+## 18. Incident Simulation
+
+EnterpriseX includes an Incident Lab for demonstrating controlled data-integrity failures and recovery procedures.
+
+Implemented scenarios include:
+
+1. Ledger imbalance.
+2. Duplicate vendor invoice.
+3. Stock and inventory ledger mismatch.
+4. Failed goods receipt with transaction rollback.
+5. Purchase order and goods receipt quantity mismatch.
+
+The Incident Lab supports:
+
+- Fault injection.
+- Diagnostics.
+- Root-cause identification.
+- Controlled recovery.
+- Post-recovery verification.
+- Audit logging.
+
+A cross-module health check also verifies invoice, payment, inventory, journal and receipt consistency.
+
+Detailed instructions are available in `docs/incident-runbook.md`.
+
+---
+
+## 19. Documentation and Evidence
+
+The following documentation files are included:
+
+| File | Description |
+|---|---|
+| `docs/architecture.md` | System architecture, database ER diagram and data ownership |
+| `docs/workflows.md` | Purchase-to-Pay and Order-to-Cash sequence diagrams |
+| `docs/security.md` | Security implementation |
+| `docs/testing.md` | Testing methodology |
+| `docs/deployment.md` | Deployment configuration notes |
+| `docs/git-governance.md` | Git and repository governance |
+| `docs/incident-runbook.md` | Incident investigation and recovery |
+| `docs/known-limitations.md` | Known project limitations |
+| `assessment-mapping.md` | Mapping of all 15 assessments to project implementation |
+
+The `evidence/` directory contains captured application screenshots and test execution results.
+
+---
+
+## 20. Known Limitations
+
+EnterpriseX is an educational assessment implementation, not a production-certified ERP.
+
+Known limitations include:
+
+- The application is not deployed to a public cloud environment.
+- HTTPS, production DNS and cloud monitoring are not configured.
+- Email and vendor API integrations are simulated.
+- No live payment gateway is integrated.
+- Inventory valuation uses standard cost rather than FIFO or weighted average.
+- The accounting model uses simplified GST handling.
+- The application supports INR rather than multiple currencies.
+- Sales fulfilment currently uses full-order fulfilment rather than partial shipment.
+- Access tokens are stored in browser local storage; HttpOnly cookies would provide a stronger security boundary.
+- Login throttling is in-memory and applies per API instance.
+
+See `docs/known-limitations.md` for additional details.
+
+---
+
+## 21. Future Improvements
+
+Possible future improvements include:
+
+- Cloud deployment with HTTPS and secure reverse-proxy configuration.
+- Production email and vendor integrations.
+- External payment gateway with verified webhooks.
+- Stronger session security using HttpOnly cookies.
+- Advanced inventory valuation methods.
+- Multi-company and multi-currency accounting.
+- Enhanced monitoring and automated alerting.
+- Expanded browser and contract test coverage.
+- Branch protection, reviewed migrations and release automation.
+
+---
+
+## Conclusion
+
+EnterpriseX demonstrates how multiple ERP modules can work together through a centralized, transaction-oriented architecture.
+
+The project emphasizes business workflow correctness, database integrity, role-based authorization, auditability, financial consistency, automated testing and continuous integration.
+
+It brings procurement, inventory, sales and finance operations into one integrated system while documenting the architecture, trade-offs, limitations and recovery mechanisms.
+
+---
+
+**Developed as part of the Technical Skills Evaluation Cohort — Project 08.**
+
+**GitHub Repository:** https://github.com/khushbu12121/EnterpriseX
+
+**Project:** EnterpriseX — Integrated Enterprise Resource Planning System
