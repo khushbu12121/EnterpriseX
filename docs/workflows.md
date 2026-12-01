@@ -17,7 +17,7 @@ sequenceDiagram
   P->>API: POST /{id}/submit
   API->>DB: lock PO, DRAFT→PENDING_APPROVAL, approvals(SUBMITTED), outbox email to dept managers
   M->>API: POST /{id}/approve
-  API->>DB: lock PO; check dept, limit, not creator → APPROVED, approvals(APPROVED), audit, email
+  API->>DB: lock PO, check dept, limit, not creator → APPROVED, approvals(APPROVED), audit, email
   P->>API: POST /{id}/send
   API->>V: POST /orders (timeout 2s, ≤3 attempts, Idempotency-Key=PO no.)
   V-->>API: ack ref
@@ -29,11 +29,11 @@ sequenceDiagram
   API->>DB: journal Dr 1300 Inventory / Cr 2100 GRNI
   API->>DB: PO → PARTIALLY_RECEIVED / RECEIVED, audit
   F->>API: POST /invoices/purchase (vendor invoice no.)
-  API->>DB: 3-way match qty ≤ received−invoiced, price = PO price; +invoiced_qty
+  API->>DB: 3-way match quantity against receipts and PO price, then update invoiced quantity
   API->>DB: journal Dr 2100 GRNI, Dr 1400 Input GST / Cr 2000 AP
   F->>API: POST /payments + Idempotency-Key
   API->>DB: lock invoice, amount ≤ outstanding, insert payment, update status
-  API->>DB: journal Dr 2000 AP / Cr 1100 Bank; if fully settled → PO CLOSED
+  API->>DB: journal Dr 2000 AP / Cr 1100 Bank, then if fully settled → PO CLOSED
 ```
 
 | Step | Status change | Stock | Journal |
@@ -64,9 +64,9 @@ sequenceDiagram
   API->>DB: lock SO (state check ⇒ exactly once), qty −= n & reserved −= n, SALES_SHIPMENT ledger rows
   API->>DB: journal Dr 5000 COGS / Cr 1300 Inventory → FULFILLED
   S->>API: POST /invoices/sales
-  API->>DB: one invoice per SO (unique index), due = terms; Dr 1200 AR / Cr 4000 Revenue, Cr 2200 Output GST → INVOICED
+  API->>DB: create one invoice per sales order, calculate due date, post AR, revenue and GST journals, mark order invoiced
   F->>API: POST /payments + Idempotency-Key
-  API->>DB: Dr 1100 Bank / Cr 1200 AR; invoice PAID → SO CLOSED
+  API->>DB: record payment, post bank and receivable entries, close invoice and sales order when fully paid
 ```
 
 ## Failure handling & compensation

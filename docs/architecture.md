@@ -92,15 +92,71 @@ erDiagram
   journal_entries ||--|{ journal_lines : "Σdr = Σcr"
   accounts ||--o{ journal_lines : ""
   users ||--o{ audit_logs : ""
-  inventory { int product_id PK; int warehouse_id PK; int quantity "CHECK >= 0"; int reserved "CHECK <= quantity" }
-  stock_movements { bigint id PK; text movement_type; int qty_in; int qty_out; int balance_after; text reference_type; int reference_id }
-  purchase_orders { int id PK; text po_number UK; text status; numeric total; int approved_by }
-  purchase_order_items { int id PK; int quantity; int received_qty "<= quantity"; int invoiced_qty "<= received_qty" }
-  goods_receipts { int id PK; text grn_number UK; text idempotency_key UK }
-  invoices { int id PK; text invoice_number UK; text invoice_type; text vendor_invoice_no "UK per vendor"; numeric total; numeric amount_paid "<= total" }
-  payments { int id PK; numeric amount "> 0"; text idempotency_key UK }
-  journal_entries { int id PK; text entry_no UK; text source_type; int source_id "UK with source_type" }
-  journal_lines { int id PK; numeric debit; numeric credit }
+  inventory {
+    int product_id PK
+    int warehouse_id PK
+    int quantity
+    int reserved
+  }
+
+  stock_movements {
+    bigint id PK
+    text movement_type
+    int qty_in
+    int qty_out
+    int balance_after
+    text reference_type
+    int reference_id
+  }
+
+  purchase_orders {
+    int id PK
+    text po_number UK
+    text status
+    numeric total
+    int approved_by
+  }
+
+  purchase_order_items {
+    int id PK
+    int quantity
+    int received_qty
+    int invoiced_qty
+  }
+
+  goods_receipts {
+    int id PK
+    text grn_number UK
+    text idempotency_key UK
+  }
+
+  invoices {
+    int id PK
+    text invoice_number UK
+    text invoice_type
+    text vendor_invoice_no
+    numeric total
+    numeric amount_paid
+  }
+
+  payments {
+    int id PK
+    numeric amount
+    text idempotency_key UK
+  }
+
+  journal_entries {
+    int id PK
+    text entry_no UK
+    text source_type
+    int source_id
+  }
+
+  journal_lines {
+    int id PK
+    numeric debit
+    numeric credit
+  }
 ```
 
 Supporting tables: `notifications` (email outbox, `dedupe_key` UK), `documents`, `integration_logs`, `schema_migrations`.
