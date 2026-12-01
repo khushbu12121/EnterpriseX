@@ -1,0 +1,7 @@
+ RUN  v5.1.2 /home/claude/enterprisex/apps/web
+
+
+ Test Files  1 passed (1)
+      Tests  6 passed (6)
+   Start at  11:34:27
+   Duration  941ms (environment 61%, import 18%, tests 8%, setup 8%, transform 4%)

@@ -1,0 +1,6 @@
+api lint+typecheck OK
+All checks passed!
+https://nextjs.org/telemetry
+
+✔ No ESLint warnings or errors
+web typecheck OK

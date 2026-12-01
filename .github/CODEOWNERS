@@ -1,0 +1,13 @@
+# Domain ownership (replace team handles with real GitHub teams before enabling branch protection)
+*                                   @enterprisex/platform
+/apps/api/migrations/               @enterprisex/data-owners @enterprisex/platform
+/apps/api/src/modules/finance/      @enterprisex/finance-eng
+/apps/api/src/modules/invoices/     @enterprisex/finance-eng
+/apps/api/src/modules/payments/     @enterprisex/finance-eng
+/apps/api/src/modules/procurement/  @enterprisex/procurement-eng
+/apps/api/src/modules/inventory/    @enterprisex/supply-chain-eng
+/apps/api/src/modules/sales/        @enterprisex/sales-eng
+/services/finance/                  @enterprisex/finance-eng
+/apps/web/                          @enterprisex/frontend
+/.github/                           @enterprisex/platform
+/docker-compose.yml                 @enterprisex/platform

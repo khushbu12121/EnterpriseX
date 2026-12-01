@@ -1,0 +1,9 @@
+GST calculation, 1,000-line invoice                8.21 ms/op  (20 runs)
+  deterministic digest: 31bfc61d29fd1e0e  tax_total=1559645.63
+Journal validation, 500 lines                      0.20 ms/op  (20 runs)
+Correctness checks passed.
+Report: sales by product (1y)                      1.63 ms/op  (10 runs)
+Report: inventory valuation                        0.79 ms/op  (10 runs)
+Report: vendor performance                         1.34 ms/op  (10 runs)
+Report: receivables aging                          0.63 ms/op  (10 runs)
+Reconciliation: subledgers                         0.78 ms/op  (10 runs)

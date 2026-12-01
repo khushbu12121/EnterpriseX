@@ -1,0 +1,96 @@
+name: enterprisex
+
+x-api-env: &api-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://${POSTGRES_USER:-enterprisex}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-enterprisex}
+  REDIS_URL: redis://redis:6379
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+  ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+  ENABLE_INCIDENT_LAB: ${ENABLE_INCIDENT_LAB:-true}
+  STORAGE_DIR: /app/storage
+  EMAIL_LOG_FILE: /app/storage/email-outbox.log
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-enterprisex}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-enterprisex}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]          # not published to the host
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]          # not published to the host
+
+  api:
+    build: ./apps/api
+    environment:
+      <<: *api-env
+      PORT: 4000
+    ports: ["4102:4000"]
+    volumes: [storage:/app/storage]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [backend, frontend]
+    restart: unless-stopped
+
+  worker:
+    build: ./apps/api
+    command: ["node", "dist/worker.js"]
+    environment: *api-env
+    volumes: [storage:/app/storage]
+    healthcheck: { disable: true }
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [backend]
+    restart: unless-stopped
+
+  finance:
+    build: ./services/finance
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-enterprisex}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-enterprisex}
+      JWT_SECRET: ${JWT_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+    ports: ["8202:8000"]
+    depends_on:
+      api: { condition: service_healthy }   # api runs migrations + seed first
+    networks: [backend, frontend]
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./apps/web
+      args:
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:4000}
+        NEXT_PUBLIC_ANALYTICS_URL: ${PUBLIC_ANALYTICS_URL:-http://localhost:8000}
+    ports: ["3102:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+      finance: { condition: service_healthy }
+    networks: [frontend]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  storage:
+
+networks:
+  backend:
+  frontend:

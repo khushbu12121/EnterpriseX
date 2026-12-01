@@ -1,0 +1,79 @@
+ ✓ tests/procurement.test.ts > Purchase orders > creates a draft PO with server-computed line totals and tax 114ms
+ ✓ tests/procurement.test.ts > Purchase orders > validates input: empty items, negative qty, duplicate products, inactive vendor 15ms
+ ✓ tests/procurement.test.ts > Purchase orders > submits and approves, recording approval history with approver + timestamp 102ms
+ ✓ tests/procurement.test.ts > Purchase orders > rejects with a mandatory reason; rejected PO can be revised back to draft 41ms
+ ✓ tests/procurement.test.ts > Purchase orders > blocks invalid transitions: approve a draft, approve twice, edit an approved PO 42ms
+ ✓ tests/procurement.test.ts > Purchase orders > handles concurrent approvals of the same PO exactly once 96ms
+ ✓ tests/procurement.test.ts > Purchase orders > cancels a PO without receipts 30ms
+ ✓ tests/procurement.test.ts > Vendor API integration (mock, timeout + retry + idempotency) > sends an approved PO and marks it ORDERED; re-send is idempotent 60ms
+ ✓ tests/procurement.test.ts > Vendor API integration (mock, timeout + retry + idempotency) > retries transient vendor failures (FLAKY vendor: 503, 503, 201) 492ms
+ ✓ tests/procurement.test.ts > Vendor API integration (mock, timeout + retry + idempotency) > fails safely when the vendor API is down; PO stays APPROVED 491ms
+ ✓ tests/procurement.test.ts > Vendor API integration (mock, timeout + retry + idempotency) > times out slow vendor calls 1696ms
+ ✓ tests/auth-rbac.test.ts > Authentication > logs in with valid credentials and returns tokens + permissions 96ms
+ ✓ tests/auth-rbac.test.ts > Authentication > rejects invalid credentials with 401 and a generic message 75ms
+ ✓ tests/auth-rbac.test.ts > Authentication > rejects invalid login payload with 400 3ms
+ ✓ tests/auth-rbac.test.ts > Authentication > rejects requests without / with bad / with expired tokens 10ms
+ ✓ tests/auth-rbac.test.ts > Authentication > rotates refresh tokens and rejects reuse; logout revokes 88ms
+ ✓ tests/auth-rbac.test.ts > Authentication > blocks deactivated users even with a valid token 72ms
+ ✓ tests/auth-rbac.test.ts > Role-based & resource-level authorization (server-side) > allows procurement to create POs but forbids sales users 164ms
+ ✓ tests/auth-rbac.test.ts > Role-based & resource-level authorization (server-side) > forbids warehouse operators from approving and finance from adjusting stock 237ms
+ ✓ tests/auth-rbac.test.ts > Role-based & resource-level authorization (server-side) > enforces manager approval limit 98ms
+ ✓ tests/auth-rbac.test.ts > Role-based & resource-level authorization (server-side) > enforces department scoping for approvers 92ms
+ ✓ tests/auth-rbac.test.ts > Role-based & resource-level authorization (server-side) > enforces segregation of duties (cannot approve own PO) 17ms
+ ✓ tests/auth-rbac.test.ts > Role-based & resource-level authorization (server-side) > restricts warehouse operators to their own warehouse 103ms
+ ✓ tests/finance-payments.test.ts > Journal validation & posting > unit: balanced lines pass, unbalanced / one-sided / mixed lines fail 2ms
+ ✓ tests/finance-payments.test.ts > Journal validation & posting > unit: tax computed per line in paise without float drift 1ms
+ ✓ tests/finance-payments.test.ts > Journal validation & posting > posts a balanced manual journal 91ms
+ ✓ tests/finance-payments.test.ts > Journal validation & posting > rejects an unbalanced manual journal (API) with nothing persisted 8ms
+ ✓ tests/finance-payments.test.ts > Journal validation & posting > database trigger rejects unbalanced lines even when the service is bypassed 2ms
+ ✓ tests/finance-payments.test.ts > Journal validation & posting > rejects postings into a closed period 4ms
+ ✓ tests/finance-payments.test.ts > Journal validation & posting > reverses a manual journal exactly once and keeps the trial balance balanced 17ms
+ ✓ tests/finance-payments.test.ts > Journal validation & posting > exports journals as accounting CSV 5ms
+ ✓ tests/finance-payments.test.ts > Payments > records a valid full payment → PAID, journal Dr Bank / Cr AR, SO CLOSED 176ms
+ ✓ tests/finance-payments.test.ts > Payments > supports partial payments then final settlement 47ms
+ ✓ tests/finance-payments.test.ts > Payments > rejects payments exceeding the outstanding balance, zero or negative amounts 33ms
+ ✓ tests/finance-payments.test.ts > Payments > prevents duplicate payment processing (idempotent replay, key reuse conflict) 42ms
+ ✓ tests/finance-payments.test.ts > Payments > concurrent payments cannot over-pay an invoice 32ms
+ ✓ tests/finance-payments.test.ts > Payments > cannot pay a fully paid invoice 31ms
+ ✓ tests/finance-payments.test.ts > Invoices > prevents duplicate sales invoices for the same order 28ms
+ ✓ tests/finance-payments.test.ts > Invoices > three-way match: rejects quantity above received and price mismatch; prevents duplicate vendor invoice numbers 172ms
+ ✓ tests/finance-payments.test.ts > Invoices > cannot record a vendor invoice before goods are received 16ms
+ ✓ tests/finance-payments.test.ts > Invoices > flags overdue invoices via display status 23ms
+ ✓ tests/finance-payments.test.ts > Payments – concurrency with the same key > concurrent duplicate submissions with one key create exactly one payment 42ms
+ ✓ tests/incidents-integrations.test.ts > Incident simulation lab — regression tests > lists scenarios (admin only) 71ms
+ ✓ tests/incidents-integrations.test.ts > Incident simulation lab — regression tests > ledger imbalance: inject → detected → recovered via suspense → healthy 24ms
+ ✓ tests/incidents-integrations.test.ts > Incident simulation lab — regression tests > duplicate invoice: second posting is blocked by constraint, no extra payable 5ms
+ ✓ tests/incidents-integrations.test.ts > Incident simulation lab — regression tests > stock mismatch: inventory drift vs ledger is detected and re-synced to the ledger 8ms
+ ✓ tests/incidents-integrations.test.ts > Incident simulation lab — regression tests > failed receipt: injected fault rolls back fully; recovery retries exactly once 21ms
+ ✓ tests/incidents-integrations.test.ts > Incident simulation lab — regression tests > PO/receipt data mismatch: detected and recomputed from source receipts 14ms
+ ✓ tests/incidents-integrations.test.ts > Integrations > product CSV import is all-or-nothing with row-level errors 9ms
+ ✓ tests/incidents-integrations.test.ts > Integrations > email outbox: delivers to log, fails on bounce, admin can retry with corrected address 14ms
+ ✓ tests/incidents-integrations.test.ts > Integrations > document storage: upload, dedupe by hash, reject bad types, download 86ms
+ ✓ tests/incidents-integrations.test.ts > API conventions > health, readiness, metrics 4ms
+ ✓ tests/incidents-integrations.test.ts > API conventions > consistent error shape with request id; unknown route 404; malformed JSON 400 5ms
+ ✓ tests/incidents-integrations.test.ts > API conventions > pagination + search + filter on list endpoints 10ms
+ ✓ tests/incidents-integrations.test.ts > API conventions > dashboard aggregates come from the database 19ms
+ ✓ tests/receipts-inventory.test.ts > Goods receipt > records a full receipt: stock up, ledger movement, GRNI journal, PO RECEIVED 279ms
+ ✓ tests/receipts-inventory.test.ts > Goods receipt > supports partial receipts and damaged quantities 42ms
+ ✓ tests/receipts-inventory.test.ts > Goods receipt > rejects over-receipt and invalid quantities without side effects 61ms
+ ✓ tests/receipts-inventory.test.ts > Goods receipt > prevents duplicate receipts (same Idempotency-Key replays, does not double stock) 37ms
+ ✓ tests/receipts-inventory.test.ts > Goods receipt > handles concurrent duplicate submissions exactly once 49ms
+ ✓ tests/receipts-inventory.test.ts > Goods receipt > rejects receipts against cancelled, draft or pending POs 88ms
+ ✓ tests/receipts-inventory.test.ts > Inventory & stock ledger > stock adjustment creates ledger movement, valuation journal and audit entry 7ms
+ ✓ tests/receipts-inventory.test.ts > Inventory & stock ledger > protects against negative stock 4ms
+ ✓ tests/receipts-inventory.test.ts > Inventory & stock ledger > requires a reason for adjustments 2ms
+ ✓ tests/receipts-inventory.test.ts > Inventory & stock ledger > keeps the stock ledger append-only and consistent with inventory 5ms
+ ✓ tests/receipts-inventory.test.ts > Inventory & stock ledger > DB check constraint blocks negative inventory even if the service is bypassed 1ms
+ ✓ tests/receipts-inventory.test.ts > Inventory & stock ledger > lists ledger with filters & pagination 9ms
+ ✓ tests/workflows.test.ts > WORKFLOW 1: Purchase-to-Pay (end-to-end) > PO → approval → receipt (partial + final) → stock/ledger → 3-way matched invoice → payment → journals → audit → PO CLOSED 414ms
+ ✓ tests/workflows.test.ts > WORKFLOW 2: Order-to-Cash (end-to-end) > SO → stock check → confirm/reserve → fulfil → ledger → invoice → payment → journals → audit → SO CLOSED 154ms
+ ✓ tests/workflows.test.ts > Failure during a critical workflow (capstone: commit consistently or roll back) > goods receipt that fails at journal posting leaves stock, ledger, PO and journals untouched; retry with same key succeeds exactly once 61ms
+ ✓ tests/workflows.test.ts > Failure during a critical workflow (capstone: commit consistently or roll back) > payment failing at journal posting does not mark the invoice paid 43ms
+ ✓ tests/sales.test.ts > Sales orders > creates a sales order with computed totals 120ms
+ ✓ tests/sales.test.ts > Sales orders > rejects insufficient stock and invalid quantities 14ms
+ ✓ tests/sales.test.ts > Sales orders > confirm reserves stock; reservation cannot exceed availability 105ms
+ ✓ tests/sales.test.ts > Sales orders > fulfils once: deducts stock, writes SALES_SHIPMENT ledger and COGS journal 28ms
+ ✓ tests/sales.test.ts > Sales orders > concurrent fulfil requests deduct stock exactly once 35ms
+ ✓ tests/sales.test.ts > Sales orders > cannot fulfil a draft order or invoice an unfulfilled order 17ms
+ Test Files  7 passed (7)
+      Tests  77 passed (77)

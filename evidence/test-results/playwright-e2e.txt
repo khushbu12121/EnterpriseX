@@ -1,0 +1,7 @@
+  ✓  1 tests/erp.spec.ts:14:1 › login page, invalid credentials and dashboard KPIs (2.8s)
+  ✓  2 tests/erp.spec.ts:29:1 › role-aware navigation and server-side forbidden page (1.4s)
+  ✓  3 tests/erp.spec.ts:40:1 › purchase-to-pay through the UI: create → approve → receive → invoice → pay (6.4s)
+  ✓  4 tests/erp.spec.ts:100:1 › order-to-cash: insufficient stock is blocked, then a valid order is confirmed (1.7s)
+  ✓  5 tests/erp.spec.ts:116:1 › module pages render for admin (evidence screenshots) (21.1s)
+  ✓  6 tests/erp.spec.ts:134:1 › incident lab: inject stock mismatch, diagnose, recover (1.9s)
+  6 passed (36.2s)

@@ -1,0 +1,539 @@
+openapi: 3.0.3
+info:
+  title: EnterpriseX ERP API
+  version: 1.0.0
+  description: |
+    Primary business API (Express modular monolith) for EnterpriseX — procurement, inventory, sales, invoicing, payments, finance, approvals, audit.
+
+    **Conventions**
+    - Base path `/api/v1`. All endpoints except `/auth/login` and `/auth/refresh` require `Authorization: Bearer <accessToken>`.
+    - Success envelope: `{ "success": true, "data": …, "meta"?: {page,pageSize,total,totalPages}, "requestId": "…" }`
+    - Error envelope: `{ "success": false, "error": { "code", "message", "details"? }, "requestId" }`
+    - Every response carries `x-request-id` (send your own to correlate logs).
+    - Lists accept `page` (≥1), `pageSize` (1–100), `search`, plus endpoint filters.
+    - Money is INR with 2 decimals; quantities are whole units. Totals/tax are always computed by the server.
+    - Critical writes (`POST …/receipts`, `POST /payments`) require an `Idempotency-Key` header (8–100 chars). Replaying the same key returns the original result with `replayed: true` and **never** double-posts.
+
+    **Error codes**: `VALIDATION_ERROR` 400 · `UNAUTHORIZED` 401 · `FORBIDDEN` 403 · `NOT_FOUND` 404 · `CONFLICT`/`DUPLICATE`/`INVALID_STATE_TRANSITION` 409 ·
+    `BUSINESS_RULE_VIOLATION`/`CONSTRAINT_VIOLATION` 422 · `TOO_MANY_ATTEMPTS` 429 · `INTERNAL_ERROR` 500 · `VENDOR_API_UNAVAILABLE` 503.
+
+    **State machines (enforced server-side)**
+
+    Purchase order: `DRAFT → PENDING_APPROVAL → APPROVED → ORDERED → PARTIALLY_RECEIVED → RECEIVED → CLOSED`;
+    `PENDING_APPROVAL → REJECTED → DRAFT` (revise); `DRAFT|PENDING_APPROVAL|APPROVED|ORDERED → CANCELLED` (only if nothing received).
+    `RECEIVED → CLOSED` happens automatically when all lines are fully received, invoiced and every vendor invoice is PAID.
+
+    Sales order: `DRAFT → CONFIRMED (stock reserved) → PROCESSING → FULFILLED (stock shipped, COGS posted) → INVOICED → CLOSED (invoice paid)`;
+    `DRAFT|CONFIRMED|PROCESSING → CANCELLED` (reservation released).
+
+    Invoice: `ISSUED → PARTIALLY_PAID → PAID`; `OVERDUE` is a derived display status (`due_date < today` and outstanding > 0).
+
+    **Cross-module postings (all inside one DB transaction with the business document)**
+
+    | Event | Stock ledger | Journal |
+    |---|---|---|
+    | Goods receipt | PURCHASE_RECEIPT +accepted qty | Dr 1300 Inventory / Cr 2100 GRNI |
+    | Vendor invoice (3-way matched) | – | Dr 2100 GRNI, Dr 1400 Input GST / Cr 2000 AP |
+    | Vendor payment | – | Dr 2000 AP / Cr 1100 Bank |
+    | Sales fulfilment | SALES_SHIPMENT −qty (consumes reservation) | Dr 5000 COGS / Cr 1300 Inventory |
+    | Sales invoice | – | Dr 1200 AR / Cr 4000 Revenue, Cr 2200 Output GST |
+    | Customer receipt | – | Dr 1100 Bank / Cr 1200 AR |
+    | Stock adjustment | ADJUSTMENT ± | Dr/Cr 1300 ↔ 5100 Inventory Adjustments |
+servers:
+  - url: http://localhost:4000
+security:
+  - bearerAuth: []
+tags:
+  - { name: Auth }
+  - { name: Health }
+  - { name: Dashboard }
+  - { name: Vendors }
+  - { name: Customers }
+  - { name: Products }
+  - { name: Inventory }
+  - { name: Procurement, description: Purchase orders, approvals, goods receipt }
+  - { name: Sales }
+  - { name: Invoices }
+  - { name: Payments }
+  - { name: Finance }
+  - { name: Audit }
+  - { name: Integrations }
+  - { name: Incidents, description: Admin-only incident simulation lab }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    pageSize: { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    search: { name: search, in: query, schema: { type: string, maxLength: 100 } }
+    idempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8, maxLength: 100 }, description: Client-generated unique key; retries must reuse it. }
+  responses:
+    Error400: { description: Validation error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Error401: { description: Missing / invalid / expired token, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Error403: { description: Role or resource-level authorization failure, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Error404: { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Error409: { description: Invalid state transition / duplicate, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Error422: { description: Business rule violation, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    Error:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        error:
+          type: object
+          properties:
+            code: { type: string, example: INVALID_STATE_TRANSITION }
+            message: { type: string, example: Purchase order cannot move from REJECTED to APPROVED }
+            details: {}
+        requestId: { type: string }
+    PageMeta:
+      type: object
+      properties: { page: { type: integer }, pageSize: { type: integer }, total: { type: integer }, totalPages: { type: integer } }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties: { email: { type: string, format: email, example: finance@enterprisex.local }, password: { type: string, example: Password@123 } }
+    Tokens:
+      type: object
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        tokenType: { type: string, example: Bearer }
+        user: { $ref: '#/components/schemas/User' }
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        fullName: { type: string }
+        role: { type: string, enum: [ADMIN, PROCUREMENT_OFFICER, WAREHOUSE_OPERATOR, SALES_USER, FINANCE_OFFICER, DEPARTMENT_MANAGER] }
+        departmentId: { type: integer, nullable: true }
+        warehouseId: { type: integer, nullable: true, description: When set, stock operations are restricted to this warehouse }
+        approvalLimit: { type: number }
+        permissions: { type: array, items: { type: string } }
+    VendorInput:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, pattern: '^[A-Z0-9-]+$', example: VEN-010 }
+        name: { type: string }
+        contact_person: { type: string }
+        email: { type: string, format: email }
+        phone: { type: string }
+        address: { type: string }
+        tax_id: { type: string, description: Synthetic GSTIN }
+        payment_terms_days: { type: integer, minimum: 0, maximum: 365, default: 30 }
+    Vendor:
+      allOf:
+        - $ref: '#/components/schemas/VendorInput'
+        - type: object
+          properties: { id: { type: integer }, status: { type: string, enum: [ACTIVE, INACTIVE] }, outstanding: { type: number }, total_purchases: { type: number } }
+    ProductInput:
+      type: object
+      required: [sku, name, category_id, purchase_price, selling_price]
+      properties:
+        sku: { type: string, example: RM-STL-009 }
+        name: { type: string }
+        description: { type: string }
+        category_id: { type: integer }
+        unit: { type: string, default: EA }
+        purchase_price: { type: number, minimum: 0 }
+        selling_price: { type: number, minimum: 0 }
+        tax_rate: { type: number, default: 18 }
+        reorder_level: { type: integer, minimum: 0 }
+    OrderLineInput:
+      type: object
+      required: [product_id, quantity]
+      properties:
+        product_id: { type: integer }
+        quantity: { type: integer, minimum: 1 }
+        unit_price: { type: number, minimum: 0, description: Defaults to the catalogue price }
+    PurchaseOrderInput:
+      type: object
+      required: [vendor_id, warehouse_id, items]
+      properties:
+        vendor_id: { type: integer, description: Must be ACTIVE }
+        warehouse_id: { type: integer }
+        department_id: { type: integer, description: Defaults to the requester's department; decides the approver }
+        expected_date: { type: string, format: date }
+        notes: { type: string }
+        items: { type: array, minItems: 1, items: { $ref: '#/components/schemas/OrderLineInput' } }
+    PurchaseOrder:
+      type: object
+      properties:
+        id: { type: integer }
+        po_number: { type: string, example: PO-2026-01001 }
+        status: { type: string, enum: [DRAFT, PENDING_APPROVAL, APPROVED, REJECTED, ORDERED, PARTIALLY_RECEIVED, RECEIVED, CLOSED, CANCELLED] }
+        subtotal: { type: number }
+        tax_total: { type: number }
+        total: { type: number }
+        rejection_reason: { type: string, nullable: true }
+        vendor_ack_ref: { type: string, nullable: true }
+        items:
+          type: array
+          items:
+            type: object
+            properties: { id: { type: integer }, product_id: { type: integer }, sku: { type: string }, quantity: { type: integer }, received_qty: { type: integer }, damaged_qty: { type: integer }, invoiced_qty: { type: integer }, unit_price: { type: number }, tax_rate: { type: number }, line_total: { type: number } }
+        approvals: { type: array, items: { type: object, properties: { action: { type: string, enum: [SUBMITTED, APPROVED, REJECTED] }, actor_name: { type: string }, comment: { type: string }, created_at: { type: string, format: date-time } } } }
+        receipts: { type: array, items: { type: object } }
+        invoices: { type: array, items: { type: object } }
+        allowedTransitions: { type: array, items: { type: string } }
+    GoodsReceiptInput:
+      type: object
+      required: [items]
+      properties:
+        notes: { type: string }
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [po_item_id, received_qty]
+            properties:
+              po_item_id: { type: integer }
+              received_qty: { type: integer, minimum: 0 }
+              damaged_qty: { type: integer, minimum: 0, default: 0, description: "Recorded but not stocked; accepted = received − damaged" }
+    SalesOrderInput:
+      type: object
+      required: [customer_id, warehouse_id, items]
+      properties:
+        customer_id: { type: integer }
+        warehouse_id: { type: integer }
+        notes: { type: string }
+        items: { type: array, minItems: 1, items: { $ref: '#/components/schemas/OrderLineInput' } }
+    Invoice:
+      type: object
+      properties:
+        id: { type: integer }
+        invoice_number: { type: string }
+        invoice_type: { type: string, enum: [SALES, PURCHASE] }
+        status: { type: string, enum: [ISSUED, PARTIALLY_PAID, PAID, CANCELLED] }
+        display_status: { type: string, enum: [ISSUED, PARTIALLY_PAID, PAID, OVERDUE, CANCELLED] }
+        total: { type: number }
+        amount_paid: { type: number }
+        outstanding: { type: number }
+        due_date: { type: string, format: date }
+        match_status: { type: string, enum: [MATCHED, NOT_APPLICABLE] }
+    PurchaseInvoiceInput:
+      type: object
+      required: [purchase_order_id, vendor_invoice_no]
+      properties:
+        purchase_order_id: { type: integer }
+        vendor_invoice_no: { type: string, description: "Unique per vendor (duplicates rejected with 409)" }
+        invoice_date: { type: string, format: date }
+        items:
+          type: array
+          description: Omit to invoice all received-but-uninvoiced quantities at PO price
+          items: { type: object, required: [po_item_id, quantity, unit_price], properties: { po_item_id: { type: integer }, quantity: { type: integer }, unit_price: { type: number } } }
+    PaymentInput:
+      type: object
+      required: [invoice_id, amount, method]
+      properties:
+        invoice_id: { type: integer }
+        amount: { type: number, exclusiveMinimum: true, minimum: 0, description: Must be ≤ outstanding balance }
+        payment_date: { type: string, format: date }
+        method: { type: string, enum: [BANK_TRANSFER, CHEQUE, CASH, UPI, CARD] }
+        reference_no: { type: string }
+    JournalInput:
+      type: object
+      required: [description, lines]
+      properties:
+        entry_date: { type: string, format: date, description: Must fall in an OPEN financial period }
+        description: { type: string, minLength: 5 }
+        lines:
+          type: array
+          minItems: 2
+          items: { type: object, required: [account_code], properties: { account_code: { type: string, example: '5200' }, debit: { type: number }, credit: { type: number }, memo: { type: string } } }
+    AdjustmentInput:
+      type: object
+      required: [product_id, warehouse_id, direction, quantity, reason]
+      properties:
+        product_id: { type: integer }
+        warehouse_id: { type: integer }
+        direction: { type: string, enum: [IN, OUT] }
+        quantity: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 5 }
+
+paths:
+  /health:
+    get: { tags: [Health], security: [], summary: Liveness, responses: { '200': { description: OK } } }
+  /ready:
+    get: { tags: [Health], security: [], summary: Readiness (database reachable), responses: { '200': { description: Ready }, '503': { description: Database down } } }
+  /metrics:
+    get: { tags: [Health], security: [], summary: Basic process metrics (requests, 5xx, pool), responses: { '200': { description: OK } } }
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Log in (rate-limited per email)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LoginRequest' } } } }
+      responses: { '200': { description: Tokens, content: { application/json: { schema: { $ref: '#/components/schemas/Tokens' } } } }, '400': { $ref: '#/components/responses/Error400' }, '401': { $ref: '#/components/responses/Error401' }, '429': { description: Too many failed attempts } }
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Rotate refresh token (old token is revoked; reuse rejected)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { refreshToken: { type: string } } } } } }
+      responses: { '200': { description: New tokens }, '401': { $ref: '#/components/responses/Error401' } }
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke a refresh token (or all with allDevices=true)
+      requestBody: { content: { application/json: { schema: { type: object, properties: { refreshToken: { type: string }, allDevices: { type: boolean } } } } } }
+      responses: { '200': { description: Logged out } }
+  /api/v1/auth/me:
+    get: { tags: [Auth], summary: Current user with permissions, responses: { '200': { description: User }, '401': { $ref: '#/components/responses/Error401' } } }
+
+  /api/v1/dashboard:
+    get: { tags: [Dashboard], summary: Executive KPIs, trends, low stock, recent activity (all from DB), responses: { '200': { description: Dashboard data } } }
+
+  /api/v1/vendors:
+    get:
+      tags: [Vendors]
+      summary: List vendors (with outstanding payables and purchase totals)
+      parameters: [{ $ref: '#/components/parameters/page' }, { $ref: '#/components/parameters/pageSize' }, { $ref: '#/components/parameters/search' }, { name: status, in: query, schema: { type: string, enum: [ACTIVE, INACTIVE] } }]
+      responses: { '200': { description: Page of vendors } }
+    post:
+      tags: [Vendors]
+      summary: Create vendor (vendor:write)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VendorInput' } } } }
+      responses: { '201': { description: Created }, '400': { $ref: '#/components/responses/Error400' }, '403': { $ref: '#/components/responses/Error403' }, '409': { $ref: '#/components/responses/Error409' } }
+  /api/v1/vendors/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get: { tags: [Vendors], summary: Vendor detail incl. purchase history and invoices, responses: { '200': { description: Vendor }, '404': { $ref: '#/components/responses/Error404' } } }
+    put: { tags: [Vendors], summary: Update vendor (code immutable), requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/VendorInput' } } } }, responses: { '200': { description: Updated } } }
+  /api/v1/vendors/{id}/status:
+    patch:
+      tags: [Vendors]
+      summary: Activate / deactivate (inactive vendors cannot be used on new POs)
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { status: { type: string, enum: [ACTIVE, INACTIVE] } } } } } }
+      responses: { '200': { description: Updated } }
+
+  /api/v1/customers:
+    get: { tags: [Customers], summary: List customers, parameters: [{ $ref: '#/components/parameters/page' }, { $ref: '#/components/parameters/search' }], responses: { '200': { description: OK } } }
+    post: { tags: [Customers], summary: Create customer, responses: { '201': { description: Created } } }
+  /api/v1/customers/{id}:
+    put: { tags: [Customers], summary: Update customer, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: Updated } } }
+
+  /api/v1/products:
+    get:
+      tags: [Products]
+      summary: Product catalogue with current stock
+      parameters: [{ $ref: '#/components/parameters/page' }, { $ref: '#/components/parameters/search' }, { name: categoryId, in: query, schema: { type: integer } }, { name: lowStock, in: query, schema: { type: boolean } }]
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Products]
+      summary: Create product (stock is never set here)
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/ProductInput' } } } }
+      responses: { '201': { description: Created } }
+  /api/v1/products/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get: { tags: [Products], summary: Product with stock per warehouse and ledger history, responses: { '200': { description: OK } } }
+    put: { tags: [Products], summary: Update product master data, responses: { '200': { description: OK } } }
+  /api/v1/products/categories:
+    get: { tags: [Products], summary: List categories, responses: { '200': { description: OK } } }
+    post: { tags: [Products], summary: Create category, responses: { '201': { description: Created } } }
+  /api/v1/products/import:
+    post:
+      tags: [Products, Integrations]
+      summary: CSV import (all-or-nothing; upserts by SKU)
+      requestBody: { content: { text/csv: { schema: { type: string, example: "sku,name,category,purchase_price,selling_price\nPK-TAPE-004,Packing Tape,Packaging,38,55" } }, application/json: { schema: { type: object, properties: { csv: { type: string } } } } } }
+      responses: { '201': { description: '{created, updated}' }, '400': { description: Row-level validation errors; nothing imported } }
+
+  /api/v1/inventory/warehouses:
+    get: { tags: [Inventory], summary: Warehouses, responses: { '200': { description: OK } } }
+  /api/v1/inventory/summary:
+    get: { tags: [Inventory], summary: Valuation, units, low-stock count by warehouse/category, responses: { '200': { description: OK } } }
+  /api/v1/inventory/stock:
+    get:
+      tags: [Inventory]
+      summary: Stock levels (on hand, reserved, available, value)
+      parameters: [{ $ref: '#/components/parameters/page' }, { $ref: '#/components/parameters/search' }, { name: warehouseId, in: query, schema: { type: integer } }, { name: lowStock, in: query, schema: { type: boolean } }]
+      responses: { '200': { description: OK } }
+  /api/v1/inventory/ledger:
+    get:
+      tags: [Inventory]
+      summary: Append-only stock ledger
+      parameters: [{ $ref: '#/components/parameters/page' }, { name: productId, in: query, schema: { type: integer } }, { name: type, in: query, schema: { type: string, enum: [OPENING, PURCHASE_RECEIPT, SALES_SHIPMENT, ADJUSTMENT, RETURN] } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }]
+      responses: { '200': { description: OK } }
+  /api/v1/inventory/adjustments:
+    post:
+      tags: [Inventory]
+      summary: Post a stock adjustment (ledger movement + valuation journal + audit, atomic)
+      description: Rejected (422) if stock would become negative or fall below reserved quantity. Warehouse operators may only adjust their own warehouse (403).
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/AdjustmentInput' } } } }
+      responses: { '201': { description: Movement + journal number }, '403': { $ref: '#/components/responses/Error403' }, '422': { $ref: '#/components/responses/Error422' } }
+
+  /api/v1/purchase-orders:
+    get:
+      tags: [Procurement]
+      summary: List purchase orders
+      parameters: [{ $ref: '#/components/parameters/page' }, { $ref: '#/components/parameters/search' }, { name: status, in: query, description: Comma-separated statuses, schema: { type: string } }, { name: vendorId, in: query, schema: { type: integer } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }]
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Procurement]
+      summary: Create a DRAFT purchase order (po:create)
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrderInput' } } } }
+      responses: { '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrder' } } } }, '400': { $ref: '#/components/responses/Error400' }, '422': { description: Inactive vendor / product } }
+  /api/v1/purchase-orders/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get: { tags: [Procurement], summary: PO detail with items, approval history, receipts, invoices, allowedTransitions, responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrder' } } } } } }
+    put: { tags: [Procurement], summary: 'Edit DRAFT or revise REJECTED (→ DRAFT). Creator or admin only.', requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseOrderInput' } } } }, responses: { '200': { description: OK }, '409': { $ref: '#/components/responses/Error409' } } }
+  /api/v1/purchase-orders/{id}/submit:
+    post: { tags: [Procurement], summary: 'DRAFT → PENDING_APPROVAL (notifies department managers)', parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: OK }, '409': { $ref: '#/components/responses/Error409' } } }
+  /api/v1/purchase-orders/{id}/approve:
+    post:
+      tags: [Procurement]
+      summary: 'PENDING_APPROVAL → APPROVED (po:approve)'
+      description: |
+        Enforced rules: approver's `approval_limit` ≥ PO total; approver belongs to the PO's department (admin exempt);
+        approver is not the PO creator (segregation of duties); PO row is locked so concurrent approvals succeed exactly once.
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { comment: { type: string } } } } } }
+      responses: { '200': { description: Approved }, '403': { $ref: '#/components/responses/Error403' }, '409': { $ref: '#/components/responses/Error409' } }
+  /api/v1/purchase-orders/{id}/reject:
+    post:
+      tags: [Procurement]
+      summary: 'PENDING_APPROVAL → REJECTED (reason mandatory)'
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 5 } } } } } }
+      responses: { '200': { description: Rejected }, '400': { $ref: '#/components/responses/Error400' }, '409': { $ref: '#/components/responses/Error409' } }
+  /api/v1/purchase-orders/{id}/cancel:
+    post: { tags: [Procurement], summary: 'Cancel (only before any goods are received)', parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: OK }, '409': { $ref: '#/components/responses/Error409' }, '422': { $ref: '#/components/responses/Error422' } } }
+  /api/v1/purchase-orders/{id}/send:
+    post:
+      tags: [Procurement, Integrations]
+      summary: 'APPROVED → ORDERED via vendor API mock (timeout, ≤3 attempts, idempotency key = PO number)'
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      responses: { '200': { description: Ordered (or idempotent replay) }, '502': { description: Vendor rejected }, '503': { description: Vendor unavailable — PO stays APPROVED } }
+  /api/v1/purchase-orders/{id}/receipts:
+    post:
+      tags: [Procurement]
+      summary: Record goods receipt (grn:create)
+      description: |
+        Atomic transaction: lock PO → validate (status in APPROVED/ORDERED/PARTIALLY_RECEIVED, accepted ≤ remaining, damaged ≤ received)
+        → insert GRN → update received quantities → stock ledger PURCHASE_RECEIPT → journal Dr Inventory / Cr GRNI → PO status → audit.
+        Duplicate submissions with the same Idempotency-Key return the original receipt (200, replayed=true).
+      parameters: [{ $ref: '#/components/parameters/id' }, { $ref: '#/components/parameters/idempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/GoodsReceiptInput' } } } }
+      responses: { '201': { description: Receipt created }, '200': { description: Idempotent replay }, '400': { $ref: '#/components/responses/Error400' }, '403': { description: Not your warehouse }, '422': { description: Over-receipt / PO not receivable (e.g. CANCELLED) } }
+  /api/v1/goods-receipts:
+    get: { tags: [Procurement], summary: List goods receipts, responses: { '200': { description: OK } } }
+  /api/v1/approvals/pending:
+    get: { tags: [Procurement], summary: Pending approvals (scoped to approver's department) with within_my_limit flag, responses: { '200': { description: OK } } }
+  /api/v1/approvals/history:
+    get: { tags: [Procurement], summary: Approval history (approver, action, timestamp, comment), responses: { '200': { description: OK } } }
+
+  /api/v1/sales-orders:
+    get: { tags: [Sales], summary: List sales orders, parameters: [{ $ref: '#/components/parameters/page' }, { $ref: '#/components/parameters/search' }, { name: status, in: query, schema: { type: string } }], responses: { '200': { description: OK } } }
+    post:
+      tags: [Sales]
+      summary: Create DRAFT sales order (stock availability validated)
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/SalesOrderInput' } } } }
+      responses: { '201': { description: Created }, '400': { description: Invalid quantity }, '422': { description: 'Insufficient stock (details.shortages)' } }
+  /api/v1/sales-orders/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get: { tags: [Sales], summary: SO detail with lines, shipments, invoices, responses: { '200': { description: OK } } }
+    put: { tags: [Sales], summary: Edit DRAFT, responses: { '200': { description: OK } } }
+  /api/v1/sales-orders/{id}/confirm:
+    post: { tags: [Sales], summary: 'DRAFT → CONFIRMED; reserves stock atomically (422 if unavailable)', parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: OK }, '409': { $ref: '#/components/responses/Error409' }, '422': { $ref: '#/components/responses/Error422' } } }
+  /api/v1/sales-orders/{id}/process:
+    post: { tags: [Sales], summary: 'CONFIRMED → PROCESSING (warehouse)', parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: OK } } }
+  /api/v1/sales-orders/{id}/fulfil:
+    post:
+      tags: [Sales]
+      summary: 'CONFIRMED|PROCESSING → FULFILLED (exactly once)'
+      description: Locks the order; deducts stock consuming the reservation; writes SALES_SHIPMENT ledger rows; posts Dr COGS / Cr Inventory. A second call returns 409 and changes nothing.
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      responses: { '200': { description: Fulfilled }, '409': { $ref: '#/components/responses/Error409' } }
+  /api/v1/sales-orders/{id}/cancel:
+    post: { tags: [Sales], summary: Cancel and release reservation, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: OK } } }
+
+  /api/v1/invoices:
+    get: { tags: [Invoices], summary: List invoices, parameters: [{ name: type, in: query, schema: { type: string, enum: [SALES, PURCHASE] } }, { name: status, in: query, schema: { type: string } }, { name: overdue, in: query, schema: { type: boolean } }], responses: { '200': { description: OK } } }
+  /api/v1/invoices/{id}:
+    get: { tags: [Invoices], summary: Invoice with lines, payments and journal entries, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Invoice' } } } } } }
+  /api/v1/invoices/sales:
+    post:
+      tags: [Invoices]
+      summary: 'Generate sales invoice from a FULFILLED order (SO → INVOICED); one per order'
+      requestBody: { content: { application/json: { schema: { type: object, required: [sales_order_id], properties: { sales_order_id: { type: integer }, invoice_date: { type: string, format: date } } } } } }
+      responses: { '201': { description: Issued }, '409': { description: Not fulfilled or already invoiced } }
+  /api/v1/invoices/purchase:
+    post:
+      tags: [Invoices]
+      summary: Record vendor invoice with three-way matching (PO ↔ receipt ↔ invoice)
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseInvoiceInput' } } } }
+      responses: { '201': { description: Matched & posted }, '409': { description: Duplicate vendor invoice number }, '422': { description: 'Match failed (details.mismatches: QUANTITY/PRICE) or PO not received' } }
+
+  /api/v1/payments:
+    get: { tags: [Payments], summary: List payments, parameters: [{ name: direction, in: query, schema: { type: string, enum: [INCOMING, OUTGOING] } }], responses: { '200': { description: OK } } }
+    post:
+      tags: [Payments]
+      summary: Record payment (payment:create)
+      description: |
+        Locks the invoice; rejects amount > outstanding (422); inserts payment; updates amount_paid/status (PARTIALLY_PAID/PAID);
+        posts the cash journal; closes the SO / PO when fully settled; audit + notification. Same Idempotency-Key → replay (200);
+        same key with a different invoice/amount → 409.
+      parameters: [{ $ref: '#/components/parameters/idempotencyKey' }]
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/PaymentInput' } } } }
+      responses: { '201': { description: Recorded }, '200': { description: Replay }, '409': { description: Key reused for a different request }, '422': { description: Exceeds outstanding / invoice not payable } }
+
+  /api/v1/finance/accounts:
+    get: { tags: [Finance], summary: Chart of accounts with balances, responses: { '200': { description: OK } } }
+    post: { tags: [Finance], summary: Create account, requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string, pattern: '^\d{4}$' }, name: { type: string }, type: { type: string, enum: [ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE] } } } } } }, responses: { '201': { description: Created } } }
+  /api/v1/finance/accounts/{id}/status:
+    patch: { tags: [Finance], summary: Activate/deactivate (system accounts cannot be deactivated), parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: OK }, '422': { $ref: '#/components/responses/Error422' } } }
+  /api/v1/finance/periods:
+    get: { tags: [Finance], summary: Financial periods, responses: { '200': { description: OK } } }
+  /api/v1/finance/periods/{id}:
+    patch: { tags: [Finance], summary: Open/close a period (closed periods reject all postings), parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: OK } } }
+  /api/v1/finance/journals:
+    get: { tags: [Finance], summary: List journal entries, parameters: [{ name: sourceType, in: query, schema: { type: string } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: OK } } }
+    post:
+      tags: [Finance]
+      summary: Post a manual journal (must balance; ≥2 lines; one side per line; open period)
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/JournalInput' } } } }
+      responses: { '201': { description: Posted }, '422': { description: Unbalanced / closed period / unknown account } }
+  /api/v1/finance/journals/{id}:
+    get: { tags: [Finance], summary: Journal with lines, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: OK } } }
+  /api/v1/finance/journals/{id}/reverse:
+    post: { tags: [Finance], summary: Reverse a manual journal (posts mirror entry; original marked REVERSED), parameters: [{ $ref: '#/components/parameters/id' }], responses: { '201': { description: Reversal entry } } }
+  /api/v1/finance/journals/export.csv:
+    get: { tags: [Finance, Integrations], summary: Accounting export (journal lines CSV), responses: { '200': { description: CSV, content: { text/csv: {} } } } }
+  /api/v1/finance/trial-balance:
+    get: { tags: [Finance], summary: Trial balance with balanced flag, responses: { '200': { description: OK } } }
+
+  /api/v1/audit-logs:
+    get: { tags: [Audit], summary: Audit trail (append-only), parameters: [{ name: action, in: query, schema: { type: string } }, { name: entityType, in: query, schema: { type: string } }, { name: userId, in: query, schema: { type: integer } }], responses: { '200': { description: OK } } }
+
+  /api/v1/integrations/notifications:
+    get: { tags: [Integrations], summary: Email outbox (QUEUED/SENT/FAILED), responses: { '200': { description: OK } } }
+  /api/v1/integrations/notifications/{id}/retry:
+    post: { tags: [Integrations], summary: Controlled recovery of a FAILED notification (optional corrected recipient), parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: Re-queued }, '422': { description: Not failed } } }
+  /api/v1/integrations/logs:
+    get: { tags: [Integrations], summary: Outbound vendor API call log (attempts, status, latency), responses: { '200': { description: OK } } }
+  /api/v1/integrations/documents:
+    get: { tags: [Integrations], summary: List documents for an entity, parameters: [{ name: entityType, in: query, required: true, schema: { type: string } }, { name: entityId, in: query, required: true, schema: { type: integer } }], responses: { '200': { description: OK } } }
+    post:
+      tags: [Integrations]
+      summary: Upload document (PDF/PNG/JPG/CSV/TXT, ≤5 MB, SHA-256 de-duplicated)
+      requestBody: { content: { multipart/form-data: { schema: { type: object, properties: { entity_type: { type: string, enum: [INVOICE, PURCHASE_ORDER, GOODS_RECEIPT, VENDOR] }, entity_id: { type: integer }, file: { type: string, format: binary } } } } } }
+      responses: { '201': { description: Stored } }
+
+  /api/v1/incidents:
+    get: { tags: [Incidents], summary: Scenarios with live diagnosis (incident:manage), responses: { '200': { description: OK } } }
+  /api/v1/incidents/health-check:
+    get: { tags: [Incidents], summary: Cross-module integrity checks (ledger balance, stock vs ledger, PO vs receipts, duplicates, inventory vs GL), responses: { '200': { description: OK } } }
+  /api/v1/incidents/{key}/{action}:
+    post:
+      tags: [Incidents]
+      summary: Inject / diagnose / recover a scenario
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string, enum: [ledger-imbalance, duplicate-invoice, stock-mismatch, failed-receipt, po-receipt-mismatch] } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [inject, diagnose, recover] } }
+      responses: { '200': { description: Result and diagnosis after the action } }
